@@ -25,7 +25,7 @@ def install():
         venv.create(PY.parents[1], with_pip=True)
     cmd = [str(PY), *FLAGS]
     subprocess.run(cmd + ["-m", "pip", "install", "--disable-pip-version-check",
-                          "--only-binary=:all:", "-r", str(ROOT / "requirements.txt")], check=True)
+                          "--only-binary=:all:", "--require-hashes", "-r", str(ROOT / "requirements.lock")], check=True)
     subprocess.run(cmd + ["-m", "pip", "check"], check=True)
     script = str(ROOT / "cc_mcp.py")
     data = subprocess.check_output(cmd + [script, "cc3_capabilities"], timeout=60)

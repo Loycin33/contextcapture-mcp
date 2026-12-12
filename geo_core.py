@@ -20,7 +20,7 @@ R = P / "runtime"
 S = R / "workflows"
 DATA = P / "data"
 OUT = P / "outputs"
-VERSION = "0.1.1"
+VERSION = "0.2.0"
 for d in (S, R / "runs", R / "temp", R / "approvals", DATA, OUT):
     d.mkdir(parents=True, exist_ok=True)
 
@@ -88,7 +88,17 @@ def state_path(w):
     return p
 
 
+def workspace_root(path, output=False):
+    import policy
+    try:
+        return policy.select(path, policy.roots(DATA, OUT)[int(output)])
+    except (ValueError, TypeError, OSError) as exc:
+        arm("PATH_INVALID", str(exc))
+
+
 def scoped(v, root, directory):
+    if root == DATA or root == OUT:
+        root = workspace_root(v, root == OUT)
     if not isinstance(v, str):
         arm("PATH_INVALID", "Expected a local absolute path")
     if (
@@ -103,7 +113,7 @@ def scoped(v, root, directory):
     if any(part.endswith((".", " ")) or Path(part).is_reserved() for part in p.parts[1:]):
         arm("PATH_INVALID", "Non-canonical Windows path")
     if not p.is_absolute() or p != p.resolve() or ".." in p.parts or not p.is_relative_to(root) or p == root:
-        arm("PATH_INVALID", "Input must be under data; output under outputs; links and external roots denied")
+        arm("PATH_INVALID", "Use approved roots; links and external roots denied")
     if any(y.exists() and getattr(y.lstat(), "st_file_attributes", 0) & 1024 for y in (p, *p.parents)):
         arm("PATH_INVALID", "Reparse points are forbidden")
     if directory and not p.is_dir():
@@ -329,16 +339,17 @@ def meter(p, s, run):
 
 
 def input_paths(folder):
+    root = workspace_root(folder)
     result = []
     for base, dirs, files in os.walk(
         scoped(str(folder), DATA, True), onerror=lambda exc: arm("INPUT_UNREADABLE", str(exc))
     ):
         for d in dirs:
-            scoped(str(Path(base) / d), DATA, True)
+            scoped(str(Path(base) / d), root, True)
         for file in files:
             p = Path(base) / file
             if p.suffix.lower() in (".jpg", ".jpeg", ".tif", ".tiff", ".png"):
-                scoped(str(p), DATA, False)
+                scoped(str(p), root, False)
                 if not p.is_file():
                     arm("INPUT_MISSING", p.name)
                 result.append(p)

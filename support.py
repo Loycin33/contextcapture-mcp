@@ -33,8 +33,8 @@ def parse(data):
 
 def approve(spec):
     spec = schema(spec)
-    if spec["mode"] != "full" or spec["engine_policy"] != "approved_idle_handoff":
-        g.arm("MODE_DENIED", "Only full requests with approved_idle_handoff require approval")
+    if spec["mode"] != "full":
+        g.arm("MODE_DENIED", "Only full requests require approval")
     key = scheduler.identifier(spec["request_id"])
     approval = g.R / "approvals" / (key + ".json")
     with g.lock(approval.with_suffix(".lock")):
@@ -68,7 +68,8 @@ def main():
         return {"pending": pending, "dispatcher_pid": scheduler.wake() if pending else None}
     spec = read_request(args.json_file)
     if args.action == "review":
-        return spec
+        import policy
+        return dict(spec=spec, warning=policy.WARNING)
     if args.request_id != spec["request_id"]:
         g.arm("BAD_ID", "Review the full request and confirm its exact request ID")
     return approve(spec)

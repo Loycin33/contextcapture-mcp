@@ -684,6 +684,9 @@ def deliver(folder, state):
         )
     }
     report.update(
+        vertical_datum="unverified",
+        checkpoints=[row for row in (state.get("at_quality") or {}).get("residuals") or []
+                     if row["role"] == "check"],
         inventory_sha256=digest(inventory),
         generated=g.now(),
         performance=telemetry,
@@ -715,7 +718,7 @@ def deliver(folder, state):
         return html.escape(str(value))
 
     def details(rows):
-        return "<dl>" + "".join(f"<dt>{key}</dt><dd>{show(value)}</dd>" for key, value in rows) + "</dl>"
+        return "<dl>" + "".join(f"<dt>{show(key)}</dt><dd>{show(value)}</dd>" for key, value in rows) + "</dl>"
 
     photos = state["photo_quality"]
     at = state["at_quality"]
@@ -775,6 +778,13 @@ def deliver(folder, state):
             ],
         ),
     ]
+    rows = [("高程基准", "未核实，未进行似大地水准面转换")]
+    for group in report["checkpoints"]:
+        rows.extend([(group["srs"] + " 检查点数", group["computed"]),
+                     ("平面 RMSE (m)", group["xy_rmse_m"]), ("高程 RMSE (m)", group["z_rmse_m"])])
+    if not report["checkpoints"]:
+        rows.append(("检查点", "无可计算的独立检查点残差"))
+    panels.append(("检查点与高程", rows))
     tables = "".join(f"<section><h2>{key}</h2>{details(rows)}</section>" for key, rows in panels)
     stages = {"IMPORT_VERIFIED": "导入后", "AT_MONITORING": "空三", "OSGB_MONITORING": "重建与导出"}
     sample_rows = "".join(

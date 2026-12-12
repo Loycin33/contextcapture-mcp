@@ -14,6 +14,8 @@ from workflow import Supervisor
 
 @pytest.fixture
 def stopped(tmp_path, monkeypatch):
+    monkeypatch.setattr(api, "PROFILE", "production")
+    monkeypatch.setattr(api, "TABLE", {t["name"]: t for t in api.policy.expose(api.ALL_TOOLS, "production")})
     for name, path in {
         "P": tmp_path,
         "R": tmp_path / "runtime",
@@ -39,6 +41,9 @@ def stopped(tmp_path, monkeypatch):
             "output_dir": str(g.OUT / "model"),
         }
     )
+    spec["mode"] = "full"
+    (g.R / "approvals").mkdir()
+    g.persist(g.R / "approvals" / (scheduler.identifier(spec["request_id"]) + ".json"), spec)
     wid = scheduler.submit(spec)["id"]
     scheduler.wake.reset_mock()
     w = Supervisor(wid)

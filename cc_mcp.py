@@ -9,6 +9,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import scheduler
+import policy
 import sdk_catalog as sdk
 import service
 from support import parse
@@ -37,7 +38,12 @@ from production_spec import FIELDS, REQUIRED, schema
 
 
 def submit(a):
-    return scheduler.submit(schema(a))
+    spec = schema(a)
+    result = scheduler.submit(spec)
+    stages = ["survey", "project", "import"]
+    if spec["mode"] == "full":
+        stages.extend(["AT", "reconstruction", "export", "audit"])
+    return dict(result, mode=spec["mode"], planned_stages=stages, warning=policy.WARNING)
 
 
 STR = {"type": "string"}
@@ -228,6 +234,9 @@ T.extend(
     )
     for k, stage in [("submit_at", "AT"), ("submit_osgb", "export")]
 )
+ALL_TOOLS = T
+PROFILE = policy.load()["profile"]
+T = policy.expose(ALL_TOOLS, PROFILE)
 TABLE = {x["name"]: x for x in T}
 
 
@@ -280,6 +289,7 @@ def manual(k, wid):
         if s["state"] not in ("PREPARED", "WAITING", "PAUSED", "BLOCKED"):
             arm("STAGE_DENIED", "Expected a prepared, waiting, paused or blocked workflow")
         if k == "engine_start":
+            scheduler.authorize(s["spec"])
             if s["spec"]["mode"] != "full" or s["spec"]["engine_policy"] != "external":
                 arm("MODE_DENIED", "Manual start requires a full, external workflow")
             if s["state"] != "WAITING" or (s.get("error") or {}).get("code") != "NO_ISOLATED_ENGINE":
@@ -314,10 +324,14 @@ def manual(k, wid):
 
 
 def call(name, a):
+    if isinstance(name, str) and name not in TABLE and any(t["name"] == name for t in ALL_TOOLS):
+        arm("PROFILE_DENIED", "Tool unavailable in this local profile")
     if not isinstance(name, str) or name not in TABLE or not isinstance(a, dict):
         arm("BAD_PARAMS", "Unknown tool or invalid arguments")
     if name in SDK_TOOLS:
         return sdk.invoke(name, a)
+    if name == "cc3_workflow_submit" and PROFILE != "production" and a.get("mode") == "full":
+        arm("PROFILE_DENIED", "Full mode requires local production profile")
     sdk.validate(a, TABLE[name]["inputSchema"])
     k = name[4:]
     if k == "workflow_submit":
@@ -357,7 +371,7 @@ def call(name, a):
     if k == "capabilities":
         return dict(
             version=VERSION,
-            tools=sorted(TABLE),
+            profile=PROFILE, tools=sorted(TABLE),
             drivers="cc3_sdk_catalog",
             verification={
                 "OSGB": "full native pages, mesh, embedded textures, XY coverage and horizontal CRS when referenced",
@@ -367,7 +381,7 @@ def call(name, a):
             },
             engine="single dispatcher, isolated queue, exact approval for handoff",
             pause_cancel="stage boundary only; active native jobs finish",
-            recovery="durable checkpoints on service startup; unknown submissions are blocked",
+            recovery="automatic recovery only in production; unknown submissions are blocked",
             coordinates="horizontal verification only; absolute and height accuracy unverified",
         )
     if k in ("describe_crs", "transform_xy"):
@@ -420,7 +434,7 @@ def payload(name, a, source="mcp"):
 
 
 def recover():
-    if scheduler.repair_registry():
+    if PROFILE == "production" and scheduler.repair_registry():
         scheduler.wake()
 
 

@@ -42,14 +42,14 @@ def test_generated_client_entry(tmp_path, monkeypatch):
     request = '{"jsonrpc":"2.0","id":1,"method":"tools/list"}\n'
     reply = run([entry["command"], *entry["args"]], input=request, capture_output=True,
                 cwd=tmp_path, text=True, check=True, timeout=30)
-    assert len(json.loads(reply.stdout)["result"]["tools"]) == 42
+    assert len(json.loads(reply.stdout)["result"]["tools"]) == 24
     target.write_text('{"custom":true}')
     installer.install()
     assert target.read_text() == '{"custom":true}'
 
 
 def test_tool_reference():
-    from cc_mcp import T
+    from cc_mcp import ALL_TOOLS as T
 
     text = (installer.ROOT / "TOOLS.md").read_text(encoding="utf8")
     assert {line.split("`")[1] for line in text.splitlines() if line.startswith("| `")} == {

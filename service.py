@@ -48,6 +48,7 @@ def summary(state):
             "artifact_check",
             "recommendation",
             "disk_warning",
+            "monitor",
             "queue",
             "qa_ready",
             "scene_ready",
@@ -98,6 +99,9 @@ def status(wid, compact=False, queue=None):
     s = g.obj(p)
     if s.get("scheduler"):
         s["queue"] = queue or scheduler.request(wid)
+    if not compact and s["state"].endswith("_MONITORING"):
+        from diagnostics import snapshot
+        s["diagnostics"] = snapshot(s)
     s.update(asset_status(p.parent / "qa"))
     return summary(s) if compact else s
 

@@ -102,6 +102,11 @@ def notify(db, wid, state, message=""):
 
 
 def launch(args, log):
+    if log.name == "dispatcher.log" and log.exists() and log.stat().st_size >= 5 * 1024**2:
+        try:
+            log.replace(log.with_suffix(".log.1"))
+        except OSError:
+            pass  # Existing dispatcher may still own the file.
     with log.open("ab") as out:
         return subprocess.Popen(
             [sys.executable, "-I", "-B", "-X", "utf8", str(g.P / "cc_mcp.py"), *args],
@@ -135,14 +140,14 @@ def wake():
 
 
 def authorize(spec):
-    if spec["engine_policy"] != "approved_idle_handoff":
+    if spec["mode"] != "full":
         return
     key = identifier(spec["request_id"])
     files = (g.R / "approvals" / (key + ".json"),)
     for f in files:
         if f.is_file() and g.obj(f) == spec:
             return
-    g.arm("HANDOFF_NOT_AUTHORIZED", "An exact local approval for this request is required")
+    g.arm("HANDOFF_NOT_AUTHORIZED" if spec["engine_policy"] == "approved_idle_handoff" else "COMPUTE_NOT_AUTHORIZED", "An exact local approval for this request is required")
 
 
 def identifier(request):
@@ -150,6 +155,7 @@ def identifier(request):
 
 
 def submit(spec):
+    authorize(spec)
     wid = identifier(spec["request_id"])
     p = g.S / wid / "state.json"
     output = Path(spec["output_dir"])
@@ -162,7 +168,6 @@ def submit(spec):
             if s.get("scheduler") != 1:
                 return {"id": wid, "state": s["state"], "duplicate": True}
         else:
-            authorize(spec)
             if output.exists():
                 g.arm("OUTPUT_EXISTS", "Output already exists")
             for existing in g.S.glob("*/state.json"):
@@ -458,12 +463,21 @@ def finish(wid, returncode):
         )
     if state not in ("QUEUED", "ACTIVE"):
         try:
+            if state in ("COMPLETED", "FAILED", "BLOCKED", "PARTIAL", "PREPARED"):
+                g.persist(p.parent / "notification.json", dict(id=wid, state=state, at=g.now(), error=error))
             from delivery import archive_logs
 
             archive_logs(p.parent, wid)
         except Exception as exc:
             with transaction(write=True) as db:
                 notify(db, wid, "LOG_ARCHIVE_FAILED", exc)
+
+
+def permitted(wid):
+    import policy
+    profile = policy.load()["profile"]
+    spec = g.obj(g.state_path(wid))["spec"]
+    return profile == "production" or (profile == "prepare" and spec["mode"] == "prepare")
 
 
 def _dispatch():
@@ -473,6 +487,8 @@ def _dispatch():
             if not job:
                 return
             wid = job["id"]
+            if not permitted(wid):
+                return
             delay = job["wake"] - time.time()
             if delay <= 0:
                 if db.execute(
@@ -525,7 +541,7 @@ def dispatch():
     # observes a running dispatcher. Recheck here to close that race.
     with transaction() as db:
         again = (
-            pick(db) and not db.execute("SELECT 1 FROM jobs WHERE status='ENVIRONMENT_PENDING'").fetchone()
+            (next_job := pick(db)) and permitted(next_job["id"]) and not db.execute("SELECT 1 FROM jobs WHERE status='ENVIRONMENT_PENDING'").fetchone()
         )
     if again:
         wake()

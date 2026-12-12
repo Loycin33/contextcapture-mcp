@@ -468,6 +468,17 @@ def verify_production(pr, driver, values, selected):
             fail("Production readback mismatch for " + key)
 
 
+def bind_roots(source, target):
+    # One SDK invocation per child process. Re-check even on a reopened run.
+    global DATA, OUT
+    import policy
+    inputs, outputs = policy.roots(ROOT / "data", ROOT / "outputs")
+    DATA = policy.select(source, inputs)
+    OUT = policy.select(target, outputs)
+    checked(source, DATA)
+    checked(target, OUT)
+
+
 def core(m, tool, a):
     if tool == "cc2_environment":
         q = Path(m.Project().getJobQueuePath()).resolve()
@@ -508,6 +519,7 @@ def core(m, tool, a):
         if not re.fullmatch("[0-9a-f]{32}", id):
             fail("Invalid native id")
         r = checked(BASE / id, BASE)
+        bind_roots(a["image_dir"], a["output_dir"])
         ip = checked(Path(a["image_dir"]), DATA)
         op = checked(Path(a["output_dir"]), OUT)
         if not ip.is_dir() or ip == DATA or op == OUT or op.exists():
@@ -544,6 +556,7 @@ def core(m, tool, a):
         s = json.loads((r / "run.json").read_text(encoding="utf-8"))
         if s["run_id"] != id:
             fail("Native identity mismatch")
+        bind_roots(s["input"], s["output"])
         opts = s.get("settings", {})
         p = m.Project()
         err(p.readFromFile(str(f)))

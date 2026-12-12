@@ -16,9 +16,9 @@ AUDITED_DRIVERS = PROJECTED_AUDITS | {"OBJ", "PLY", "3MX", "Cesium 3D Tiles"}
 SURVEY = obj({k: sdk.BLOCK["properties"][k] for k in ("positions", "control_points", "calibrations")})
 FIELDS = {
     "request_id": sdk.REQUEST_ID,
-    "image_dir": {"type": "string", "description": "Absolute directory under data."},
-    "output_dir": {"type": "string", "description": "New exclusive directory under outputs."},
-    "mode": {"type": "string", "enum": ["prepare", "full"]},
+    "image_dir": {"type": "string", "description": "Absolute directory under an approved input root."},
+    "output_dir": {"type": "string", "description": "New exclusive directory under an approved output root."},
+    "mode": {"default": "prepare", "type": "string", "enum": ["prepare", "full"]},
     "engine_policy": {"type": "string", "enum": ["external", "approved_idle_handoff"]},
     "output_crs_policy": {"type": "string", "enum": ["report_actual", "require_layout_crs"]},
     "accept_partial_export": {
@@ -52,7 +52,7 @@ FIELDS = {
 }
 REQUIRED = ["request_id", "image_dir", "output_dir"]
 DEFAULTS = {
-    "mode": "full",
+    "mode": "prepare",
     "engine_policy": "external",
     "srs": "local",
     "use_gps": False,
@@ -111,6 +111,8 @@ def schema(raw):
         g.arm("BAD_PARAMS", "Expected typed driver options. Spatial settings come from the workflow.")
     if a["driver"] == "Internal":
         g.arm("UNSUPPORTED_DRIVER", "Internal reference model has no verified external export")
+    if a["mode"] == "prepare" and a["engine_policy"] != "external":
+        g.arm("MODE_DENIED", "Preparation never takes over an Engine")
     if a["mode"] == "full":
         if a["driver"] not in AUDITED_DRIVERS and not a.get("accept_partial_export"):
             g.arm("AUDIT_UNAVAILABLE", "该驱动缺少独立验收。仅实验导出可显式接受 PARTIAL 结果。")

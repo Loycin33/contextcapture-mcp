@@ -234,6 +234,8 @@ class Supervisor:
 
         a = self.a
         res = g.resources()
+        target = g.workspace_root(a["output_dir"], True)
+        res["disk_free_bytes"] = min(res["disk_free_bytes"], g.shutil.disk_usage(target).free)
         check_resources(res)
         self.trans("PREFLIGHT", error=None, resources=res)
         catalog = sdk_catalog.invoke("cc3_sdk_catalog", {})
@@ -302,6 +304,9 @@ class Supervisor:
 
     def monitor(self, stage):
         started = time.monotonic()
+        from diagnostics import monitor_sample
+        import policy
+        limit = policy.load()["stall_seconds"]
         initial = None
         lost = 0
         while True:
@@ -326,10 +331,13 @@ class Supervisor:
             eta = None
             if progress > initial and progress < 100:
                 eta = round((time.monotonic() - started) * (100 - progress) / (progress - initial))
-            disk = g.shutil.disk_usage(g.P).free
+            disk = min(g.shutil.disk_usage(path).free for path in
+                       (g.P, g.workspace_root(self.a["output_dir"], True)))
+            healthy = (st.get("queue_health") or {}).get("engines_online") == 1
+            signal = monitor_sample(stage, progress, healthy, self.s.get("monitor"), limit)
             self.trans(
                 stage.upper() + "_MONITORING",
-                native=st,
+                native=st, monitor=signal,
                 eta_seconds=eta,
                 disk_warning=disk < 8 * GiB,
                 control_requested=scheduler.request(self.wid)["control"],
@@ -339,7 +347,6 @@ class Supervisor:
                 return st
             if code in ("failed", "cancelled"):
                 g.arm("JOB_" + code.upper(), str(j)[:1800])
-            healthy = (st.get("queue_health") or {}).get("engines_online") == 1
             lost = 0 if healthy else lost + 1
             if lost >= 4:
                 g.arm("NO_ISOLATED_ENGINE", "Engine heartbeat lost. Job preserved for reconciliation.")
@@ -355,6 +362,7 @@ class Supervisor:
         if job.get("state") in ("failed", "cancelled") and not retry:
             g.arm("JOB_" + job["state"].upper(), str(job)[:1400])
         self.boundary()
+        scheduler.authorize(self.a)
         check_resources(g.resources())
         if self.a["engine_policy"] == "approved_idle_handoff":
             before = self.inspect()
@@ -383,6 +391,7 @@ class Supervisor:
         from survey_qa import inspect_at
 
         a = self.a
+        scheduler.authorize(a)
         st = self.preflight()
         if a["mode"] == "prepare":
             self.trans("PREPARED", native=st)
@@ -700,6 +709,8 @@ def worker(wid):
         with g.lock(g.R / "production.lock"), g.lock(p.parent / "worker.lock"):
             if scheduler.request(wid)["status"] != "ACTIVE":
                 g.arm("NOT_DISPATCHED", "Only the dispatcher may run workflows")
+            if not scheduler.permitted(wid):
+                g.arm("MODE_DENIED", "Local policy blocks this worker")
             Supervisor(wid).execute()
         return 0
     except g.Fault as exc:

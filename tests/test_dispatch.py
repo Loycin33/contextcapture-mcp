@@ -199,7 +199,7 @@ def test_invalid_parameters(job, changes):
 
 
 def test_exact_local_approval(job):
-    approved = {**job, "engine_policy": "approved_idle_handoff"}
+    approved = {**job, "mode": "full", "engine_policy": "approved_idle_handoff"}
     wid = queue.identifier(job["request_id"])
     g.persist(g.R / "approvals" / (wid + ".json"), approved)
     with pytest.raises(g.Fault):

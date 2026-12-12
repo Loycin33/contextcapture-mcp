@@ -29,7 +29,7 @@ def test_standalone_stdio(tmp_path):
     hello, listing, caps, projects, sdk, removed = [r["result"] for r in replies]
     assert hello["serverInfo"]["name"] == "cc-mcp"
     names = [t["name"] for t in listing["tools"]]
-    assert len(set(names)) == len(names) == 42
+    assert len(set(names)) == len(names) == 24
     assert sorted(names) == caps["structuredContent"]["result"]["tools"]
     assert not projects["isError"]
     assert sdk["structuredContent"]["error"]["code"] == "SDK_NOT_CONFIGURED"
