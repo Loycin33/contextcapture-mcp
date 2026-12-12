@@ -20,7 +20,7 @@ R = P / "runtime"
 S = R / "workflows"
 DATA = P / "data"
 OUT = P / "outputs"
-VERSION = "0.1.0"
+VERSION = "0.1.1"
 for d in (S, R / "runs", R / "temp", R / "approvals", DATA, OUT):
     d.mkdir(parents=True, exist_ok=True)
 
